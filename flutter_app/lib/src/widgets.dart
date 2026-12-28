@@ -290,7 +290,33 @@ class MovementRow extends StatelessWidget {
     final sub = transfer
         ? app.s.transferLabel(acc(mv.account), acc(mv.toAccount))
         : '${app.s.category(mv.category)}${m.multiAccount ? ' · ${acc(mv.account)}' : ''}';
-    return InkWell(
+    final s = app.s;
+    Widget swipeBg(Alignment align, Color color, IconData icon, String label) => Container(
+          color: color.withValues(alpha: 0.16),
+          alignment: align,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(width: 8),
+            Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+          ]),
+        );
+    // swipe right: paid ⇄ planned; swipe left: delete (with Undo)
+    return Dismissible(
+      key: ValueKey('swipe-${mv.id}'),
+      background: swipeBg(Alignment.centerLeft, Palette.accent, paid ? Icons.schedule : Icons.check,
+          paid ? s.markPlanned : (income ? s.markReceived : s.markPaid)),
+      secondaryBackground: swipeBg(Alignment.centerRight, Palette.neg, Icons.delete_outline, s.delete),
+      confirmDismiss: (dir) async {
+        HapticFeedback.mediumImpact();
+        if (dir == DismissDirection.startToEnd) {
+          toggleEstado(app, mv);
+          return false; // the row stays, with its new status
+        }
+        return true;
+      },
+      onDismissed: (_) => deleteMovement(context, mv),
+      child: InkWell(
       onTap: () => showMovementActions(context, mv),
       child: Container(
         constraints: const BoxConstraints(minHeight: 56),
@@ -321,6 +347,7 @@ class MovementRow extends StatelessWidget {
                     .copyWith(letterSpacing: 0.4)),
           ]),
         ]),
+      ),
       ),
     );
   }
@@ -406,14 +433,37 @@ Future<void> showMovementActions(BuildContext context, Movement mv) async {
   if (!context.mounted) return;
   switch (act) {
     case _Act.toggle:
-      app.store.setEstado(mv.id, mv.estado == 'Pago' ? 'Previsto' : 'Pago');
+      toggleEstado(app, mv);
     case _Act.edit:
       await openNova(context, editing: mv);
     case _Act.delete:
-      if (await confirm(context, s.deleteMovementQ, s.delete)) app.store.removeMovement(mv.id);
+      deleteMovement(context, mv);
     case null:
       break;
   }
+}
+
+void toggleEstado(AppController app, Movement mv) =>
+    app.store.setEstado(mv.id, mv.estado == 'Pago' ? 'Previsto' : 'Pago');
+
+/// Deletes straight away and offers Undo, instead of asking first.
+void deleteMovement(BuildContext context, Movement mv) {
+  final app = AppScope.of(context, listen: false);
+  app.store.removeMovement(mv.id);
+  showUndo(ScaffoldMessenger.of(context), app.s.movementDeleted, app.s.undo, () => app.store.restoreMovement(mv));
+}
+
+/// A short message with an Undo button. It still goes away by itself after a few seconds
+/// (a snack bar with an action would otherwise stay until tapped).
+void showUndo(ScaffoldMessengerState messenger, String text, String undoLabel, VoidCallback onUndo) {
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(text),
+      duration: const Duration(seconds: 5),
+      persist: false,
+      action: SnackBarAction(label: undoLabel, onPressed: onUndo),
+    ));
 }
 
 Future<bool> confirm(BuildContext context, String question, String action) async {

@@ -288,6 +288,13 @@ class Store extends ChangeNotifier {
     _commit();
   }
 
+  /// Puts back a movement that was deleted (Undo). Does nothing if it is still there.
+  void restoreMovement(Movement m) {
+    if (_state.movements.any((x) => x.id == m.id)) return;
+    _state.movements = [..._state.movements, m];
+    _commit();
+  }
+
   /// Every movement as a spreadsheet-ready CSV (amounts: income +, expenses −). Text cells that a
   /// spreadsheet would run as a formula are prefixed with an apostrophe.
   String exportCSV() {

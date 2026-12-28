@@ -9,15 +9,15 @@ It started from the "Financial - Davi" Google Sheet: money is organised in **cyc
 | Screen | What it does |
 | --- | --- |
 | Início | **Safe to spend** until the cycle ends, balance left in the cycle, paid vs. still to pay, cash per account, next payments, this week against last week, budget warnings |
-| Movimentos | Every movement of the cycle, grouped by day. Search across all cycles. Tap one to mark it paid/planned, edit or delete it. Import a bank statement (CSV) |
+| Movimentos | Every movement of the cycle, grouped by day. Search across all cycles. Tap one to mark it paid/planned, edit or delete it, or swipe it: right toggles paid/planned, left deletes (with Undo). Import a bank statement (CSV) |
 | Categorias | Where the cycle's money went, per category, against the previous cycle. Budgets per category, with a suggested amount from your own history and one tap to set them all. Add your own categories or delete the ones you do not use (what used a deleted one moves to "Outros") |
 | Poupança | Net worth now and over the plan, and savings goals. Each goal has a savings account and an automatic transfer on payday ("pay yourself first") |
-| Plano | The forecast (balance per cycle) and the fixed bills, with a summary of subscriptions per month and per year |
+| Plano | The forecast (balance per cycle) and the fixed bills, with a summary of subscriptions per month and per year. Bills can repeat monthly, every 2, 3 or 6 months, or yearly; the ones that aren't monthly show what to set aside each month, and one tap turns that into a savings fund with an automatic transfer on payday |
 | Ajustes | Accounts, language, currency, backup (file or clipboard), CSV export, statement import |
 
 **First run.** A new account, or an empty device used as a guest, starts with a short setup: language, currency, the day the month starts, your accounts (checking, spending, savings or investment, each with its starting balance), your categories and your fixed bills. Everything can be changed later.
 
-New expense: the expenses you repeat appear as chips, one tap fills amount, category and description.
+New expense: the expenses you repeat appear as chips, one tap fills amount, category and description. The category follows what you type (learned from what you filed before) until you pick one; Today / Yesterday are one tap, and a future date is marked planned. Date and status stay above the keypad, and every save can be undone from the message that confirms it.
 
 **Statement import.** Choose your bank's CSV (or paste its text). The app finds the date, description and amount columns, files each row under the category you used for the same shop before, ticks off planned bills that the statement shows as paid, and skips rows already recorded. You review everything before it is saved.
 

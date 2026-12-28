@@ -150,6 +150,7 @@ List<Movement> expandRecurring(List<Recurring> recurring, List<String> cycleIds,
     for (final r in recurring) {
       if (r.from != null && cycleId.compareTo(r.from!) < 0) continue;
       if (r.to != null && cycleId.compareTo(r.to!) > 0) continue;
+      if (!r.fallsIn(cycleId)) continue;
       final key = '${r.id}:$cycleId';
       final date = shiftToBusinessDay(occurrenceDate(r.day, cycleId, rule), r.shift, holidays);
       out.add(Movement(

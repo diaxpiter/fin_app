@@ -6,6 +6,20 @@ import 'package:fin_app/src/seed.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a yearly bill falls once a year, counted from its first payment', () {
+    const r = Recurring(id: 'seg', description: 'Seguro', category: 'Outros', cents: 36000, day: 5, every: 12, from: '2026-11');
+    expect([r.fallsIn('2026-11'), r.fallsIn('2027-05'), r.fallsIn('2027-11'), r.fallsIn('2026-10')],
+        [true, false, true, false]);
+    expect(r.perMonth, 3000);
+    final cycles = cycleRange('2026-11', '2028-10');
+    final out = expandRecurring([r], cycles, const CycleRule(1));
+    expect(out.map((m) => cycleIdOf(m.date, const CycleRule(1))), ['2026-11', '2027-11']);
+    // and it survives a backup
+    final back = Recurring.fromJson(r.toJson());
+    expect((back.every, back.from), (12, '2026-11'));
+    expect(Recurring.fromJson({...r.toJson()}..remove('every')).every, 1, reason: 'old backups are monthly');
+  });
+
   group('fixed bills', recurringTests);
   group('dashboard numbers', dashStatsTests);
 

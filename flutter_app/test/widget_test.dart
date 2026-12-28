@@ -13,7 +13,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> pumpAt(WidgetTester tester, Size size, {String? language = 'pt', DateTime? now, AppState? state}) async {
+Future<AppController> pumpAt(WidgetTester tester, Size size, {String? language = 'pt', DateTime? now, AppState? state}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -26,6 +26,7 @@ Future<void> pumpAt(WidgetTester tester, Size size, {String? language = 'pt', Da
   await account.init();
   await tester.pumpWidget(FinApp(controller: app, account: account));
   await tester.pumpAndSettle();
+  return app;
 }
 
 /// Plano holds the forecast and the fixed bills: open the bills.

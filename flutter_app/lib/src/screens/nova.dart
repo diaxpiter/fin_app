@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../app_controller.dart';
 import '../i18n.dart';
+import '../import_csv.dart' show Rules, learnRules;
 import '../layout.dart';
 import '../logic.dart';
 import '../models.dart';
@@ -60,6 +61,15 @@ class _NovaScreenState extends State<NovaScreen> {
   late String _cat = widget.editing?.category ?? 'Alimentação';
   late String _estado = widget.editing?.estado ?? 'Pago';
   late String? _date = widget.editing?.date;
+
+  /// Pago/Previsto follows the date (a future date is planned) until the user picks one.
+  late bool _estadoTouched = widget.editing != null;
+
+  /// The category follows the description ("Continente" → food, learned from what was filed
+  /// before) until the user picks one.
+  late bool _catTouched = widget.editing != null;
+  Rules? _rules;
+  List<Frequent>? _frequent;
   _Kind? _kind;
   String? _account, _toAccount;
 
@@ -71,6 +81,7 @@ class _NovaScreenState extends State<NovaScreen> {
         state.accounts.firstWhere((a) => a.id != not, orElse: () => state.accounts.first).id;
     final cats = state.categories;
     _kind = k;
+    _catTouched = widget.editing != null;
     switch (k) {
       case _Kind.expense:
         _cat = cats.any((c) => c.name == _cat && c.type == 'Saída')
@@ -117,6 +128,7 @@ class _NovaScreenState extends State<NovaScreen> {
   void _selectAmount() => _amountFocus.requestFocus();
 
   void _key(String v) => setState(() {
+        HapticFeedback.selectionClick();
         _error = null;
         if (!_amountFocus.hasFocus) _selectAmount();
         if (v == 'back') {
@@ -153,7 +165,9 @@ class _NovaScreenState extends State<NovaScreen> {
     };
 
     final old = widget.editing;
+    VoidCallback? undo;
     if (old != null) {
+      undo = () => app.store.updateMovement(old);
       app.store.updateMovement(old.copyWith(
           date: _date,
           description: desc,
@@ -175,7 +189,7 @@ class _NovaScreenState extends State<NovaScreen> {
         if (choice == null || !mounted) return; // dismissed: stay on the form
       }
       if (choice.isEmpty) {
-        app.addMovement(
+        final id = app.addMovement(
             date: _date!,
             description: desc,
             category: _cat,
@@ -183,18 +197,19 @@ class _NovaScreenState extends State<NovaScreen> {
             estado: _estado,
             account: _account,
             toAccount: _toAccount);
+        undo = () => app.store.removeMovement(id);
       } else {
+        final planned = app.store.state.movements.firstWhere((m) => m.id == choice);
         app.store.payPlanned(choice, cents: _cents, date: _date!);
+        undo = () => app.store.updateMovement(planned);
         app.pickCycle(cycleIdOf(_date!, app.store.state.config.cycle));
-        app.setTab(0);
         message = s.markedPaid;
       }
     }
     if (!mounted) return;
+    HapticFeedback.lightImpact();
     Navigator.of(context).pop();
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    showUndo(messenger, message, s.undo, undo);
   }
 
   /// Returns the id of the planned movement to settle, '' for "a new expense", null if dismissed.
@@ -237,7 +252,25 @@ class _NovaScreenState extends State<NovaScreen> {
 
   Future<void> _pickDate() async {
     final picked = await pickDate(context, _date!);
-    if (picked != null) setState(() => _date = picked);
+    if (picked == null || !mounted) return;
+    _setDate(picked);
+  }
+
+  void _setDate(String date) {
+    final today = AppScope.of(context, listen: false).today;
+    setState(() {
+      _date = date;
+      if (!_estadoTouched) _estado = date.compareTo(today) > 0 ? 'Previsto' : 'Pago';
+    });
+  }
+
+  /// Picks the category learned for what was typed, unless the user already chose one.
+  void _descChanged(String text, AppState state) {
+    if (_catTouched || _kind == _Kind.transfer) return;
+    final type = _kind == _Kind.income ? 'Entrada' : 'Saída';
+    final allowed = {for (final c in state.categories) if (c.type == type) c.name};
+    final cat = (_rules ??= learnRules(state)).categoryFor(text, allowed: allowed);
+    if (cat != null && cat != _cat) setState(() => _cat = cat);
   }
 
   // Physical keyboard (desktop, web, tablets with keyboards) while the amount is selected:
@@ -260,6 +293,7 @@ class _NovaScreenState extends State<NovaScreen> {
         !keys.isAltPressed) {
       final text = _desc.text + ch;
       _desc.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+      _descChanged(text, AppScope.of(context, listen: false).store.state);
       _descFocus.requestFocus();
       return KeyEventResult.handled;
     }
@@ -276,26 +310,31 @@ class _NovaScreenState extends State<NovaScreen> {
 
   /// The user's regular expenses as chips: one tap fills the amount, category and description.
   List<Widget> _frequentChips(AppController app, AppState state, String today) {
-    final frequent = frequentExpenses(state, today);
+    final frequent = _frequent ??= frequentExpenses(state, today);
     if (frequent.isEmpty) return const [];
     return [
-      Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Wrap(spacing: 8, runSpacing: 6, children: [
+      // one line that scrolls sideways, so a long list never pushes the form down
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
           for (final f in frequent)
-            ActionChip(
-              visualDensity: VisualDensity.compact,
-              label: Text('${f.description} · ${app.money.amount(f.cents)}', style: const TextStyle(fontSize: 12)),
-              onPressed: () => setState(() {
-                _error = null;
-                _cents = f.cents;
-                _cat = f.category;
-                _desc.text = f.description;
-              }),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ActionChip(
+                visualDensity: VisualDensity.compact,
+                label: Text('${f.description} · ${app.money.amount(f.cents)}', style: const TextStyle(fontSize: 12)),
+                onPressed: () => setState(() {
+                  _error = null;
+                  _cents = f.cents;
+                  _cat = f.category;
+                  _catTouched = true;
+                  _desc.text = f.description;
+                }),
+              ),
             ),
         ]),
       ),
-      const SizedBox(height: 10),
+      const SizedBox(height: 12),
     ];
   }
 
@@ -384,6 +423,8 @@ class _NovaScreenState extends State<NovaScreen> {
             controller: _desc,
             focusNode: _descFocus,
             textInputAction: TextInputAction.done,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (v) => _descChanged(v, state),
             // "done" (or Enter) goes back to the amount and its keypad
             onSubmitted: (_) => _selectAmount(),
             // tapping anywhere else (a category, the date, the keypad) closes the system keyboard
@@ -418,7 +459,13 @@ class _NovaScreenState extends State<NovaScreen> {
       ] else ...[
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final c in cats)
-            PillChip(label: s.category(c.name), selected: _cat == c.name, onTap: () => setState(() => _cat = c.name)),
+            PillChip(
+                label: s.category(c.name),
+                selected: _cat == c.name,
+                onTap: () => setState(() {
+                      _cat = c.name;
+                      _catTouched = true;
+                    })),
         ]),
         if (multi) ...[
           const SizedBox(height: 14),
@@ -427,30 +474,39 @@ class _NovaScreenState extends State<NovaScreen> {
           AccountChips(value: _account!, onChanged: (v) => setState(() => _account = v)),
         ],
       ],
-      const SizedBox(height: 16),
-      Row(children: [
+      const SizedBox(height: 4),
+    ];
+
+    // Date and Pago/Previsto stay pinned above the keypad, never scrolled out of view
+    // by a long list of categories, accounts or frequent expenses.
+    final yesterday = addDays(m.today, -1);
+    final dateChoice = _date == m.today ? 'today' : (_date == yesterday ? 'yesterday' : 'other');
+    final whenRow = Row(children: [
+        // most expenses are entered the same day or the day after: one tap for each, the calendar for the rest
         Expanded(
-          child: Material(
-            color: Palette.surface,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10), side: const BorderSide(color: Palette.surface2)),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: _pickDate,
-              child: SizedBox(
-                height: 44,
-                child: Row(children: [
-                  const SizedBox(width: 14),
-                  const Icon(Icons.calendar_today_outlined, size: 16, color: Palette.muted),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text('${_date == m.today ? s.todayPrefix : ''}${formatDay(_date!, lang)}',
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                  ),
-                ]),
-              ),
-            ),
+          child: _Segmented<String>(
+            value: dateChoice,
+            items: const ['today', 'yesterday', 'other'],
+            label: (v) => switch (v) { 'today' => s.today, 'yesterday' => s.yesterday, _ => formatDay(_date!, lang) },
+            builder: (v, selected) => v != 'other'
+                ? null
+                : Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.calendar_today_outlined, size: 15, color: selected ? Palette.text : Palette.muted),
+                    if (selected) ...[
+                      const SizedBox(width: 5),
+                      Text(formatDay(_date!, lang),
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Palette.text)),
+                    ],
+                  ]),
+            onChanged: (v) {
+              if (v == 'today') {
+                _setDate(m.today);
+              } else if (v == 'yesterday') {
+                _setDate(yesterday);
+              } else {
+                _pickDate();
+              }
+            },
           ),
         ),
         const SizedBox(width: 10),
@@ -459,9 +515,11 @@ class _NovaScreenState extends State<NovaScreen> {
                 value: _estado,
                 items: const ['Pago', 'Previsto'],
                 label: s.estado,
-                onChanged: (v) => setState(() => _estado = v))),
-      ]),
-    ];
+                onChanged: (v) => setState(() {
+                      _estado = v;
+                      _estadoTouched = true;
+                    }))),
+      ]);
 
     return Scaffold(
         backgroundColor: Palette.bg,
@@ -493,8 +551,8 @@ class _NovaScreenState extends State<NovaScreen> {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: LayoutBuilder(builder: (context, c) {
-                    // keys shrink on short screens so categories, date and status stay in view
-                    final keyH = ((c.maxHeight - 430) / 4 - 6).clamp(40.0, 52.0);
+                    // keys shrink on short screens so the fields above stay in view (38px keys are still easy to hit)
+                    final keyH = ((c.maxHeight - 440) / 4 - 6).clamp(38.0, 52.0);
                     final side = c.maxWidth >= 600 && c.maxHeight < 520;
                     final pad = _Keypad(
                         keyHeight: keyH,
@@ -515,12 +573,19 @@ class _NovaScreenState extends State<NovaScreen> {
                       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Expanded(child: ListView(children: fields)),
                         const SizedBox(width: 24),
-                        Expanded(child: SingleChildScrollView(padding: const EdgeInsets.only(top: 14, bottom: 16), child: pad)),
+                        Expanded(
+                            child: SingleChildScrollView(
+                                padding: const EdgeInsets.only(top: 14, bottom: 16),
+                                child: Column(children: [whenRow, const SizedBox(height: 10), pad]))),
                       ]);
                     }
                     return Column(children: [
                       Expanded(child: ListView(children: fields)),
-                      const SizedBox(height: 10),
+                      const DecoratedBox(
+                          decoration: BoxDecoration(border: Border(top: BorderSide(color: Palette.line))),
+                          child: SizedBox(width: double.infinity, height: 8)),
+                      whenRow,
+                      const SizedBox(height: 8),
                       pad,
                       const SizedBox(height: 12),
                     ]);
@@ -535,11 +600,15 @@ class _NovaScreenState extends State<NovaScreen> {
 }
 
 class _Segmented<T> extends StatelessWidget {
-  const _Segmented({required this.value, required this.items, required this.label, required this.onChanged});
+  const _Segmented(
+      {required this.value, required this.items, required this.label, required this.onChanged, this.builder});
   final T value;
   final List<T> items;
   final String Function(T) label;
   final ValueChanged<T> onChanged;
+
+  /// Custom content for a segment; null falls back to [label].
+  final Widget? Function(T item, bool selected)? builder;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -560,12 +629,20 @@ class _Segmented<T> extends StatelessWidget {
                   onTap: () => onChanged(e),
                   child: SizedBox(
                     height: 36,
-                    child: Center(
-                      child: Text(label(e),
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: value == e ? Palette.text : Palette.muted)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Center(
+                        // narrow phones: shrink a long word rather than cut it
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: builder?.call(e, value == e) ??
+                              Text(label(e),
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      color: value == e ? Palette.text : Palette.muted)),
+                        ),
+                      ),
                     ),
                   ),
                 ),

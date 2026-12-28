@@ -66,6 +66,7 @@ class BillRow extends StatelessWidget {
               _pill(app.s.transferLabel(
                   app.s.accountName(m.state.accountById(bill.account) ?? m.state.accounts.first),
                   app.s.accountName(m.state.accountById(bill.toAccount) ?? m.state.accounts.first))),
+            if (bill.every > 1) _pill(app.s.frequencyPill(bill.every)),
             if (bill.variable) _pill(app.s.variable),
             if (bill.shift != DayShift.none) _pill(app.s.shift(bill.shift)),
             if (bill.to != null) _pill(app.s.until(cycleLabel(bill.to!, app.lang).substring(0, 3))),
@@ -128,6 +129,7 @@ class _BillFormState extends State<_BillForm> {
   late String? _account = widget.bill?.account;
   late String? _toAccount = widget.bill?.toAccount;
   late bool _transfer = widget.bill?.toAccount != null;
+  late int _every = widget.bill?.every ?? 1;
   String? _error;
 
   @override
@@ -148,7 +150,8 @@ class _BillFormState extends State<_BillForm> {
     if (cents == null || cents <= 0) return setState(() => _error = s.enterAmountExample);
     final m = app.model;
     // a new bill starts in the current cycle unless a first payment was picked; it never fills past months
-    final from = _from ?? (_isNew ? cycleIdOf(m.today, m.state.config.cycle) : null);
+    // (a bill that isn't monthly needs one: it counts its months from there)
+    final from = _from ?? (_isNew || _every > 1 ? cycleIdOf(m.today, m.state.config.cycle) : null);
     if (from != null && _to != null && _to!.compareTo(from) < 0) return setState(() => _error = s.endBeforeStart);
     final old = widget.bill;
     app.store.saveRecurring(
@@ -164,6 +167,7 @@ class _BillFormState extends State<_BillForm> {
         shift: _shift,
         account: state.accounts.length > 1 ? account : _account,
         toAccount: _transfer ? _toAccount : null,
+        every: _every,
       ),
       m.today,
     );
@@ -176,7 +180,10 @@ class _BillFormState extends State<_BillForm> {
     final lang = AppScope.of(context, listen: false).lang;
     final start = m.state.config.cycle;
     var cycle = cycleIdOf(m.today, start);
-    for (var i = 0; i < 3; i++, cycle = nextCycleId(cycle)) {
+    final rule = Recurring(
+        id: '', description: '', category: '', cents: 0, day: _day, every: _every, from: _from ?? cycle);
+    for (var i = 0; i < 14; i++, cycle = nextCycleId(cycle)) {
+      if (!rule.fallsIn(cycle)) continue;
       final d = shiftToBusinessDay(occurrenceDate(_day, cycle, start), _shift, m.state.config.holidays);
       if (d.compareTo(m.today) >= 0) return '${weekday(d, lang)}, ${formatDay(d, lang)}';
     }
@@ -316,7 +323,32 @@ class _BillFormState extends State<_BillForm> {
                 ),
               ),
             ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: InputDecorator(
+                decoration: deco(s.repeats),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int>(
+                    key: const ValueKey('bill-every'),
+                    value: Recurring.frequencies.contains(_every) ? _every : 1,
+                    isDense: true,
+                    isExpanded: true,
+                    dropdownColor: Palette.surface,
+                    items: [
+                      for (final f in Recurring.frequencies)
+                        DropdownMenuItem(value: f, child: Text(s.frequency(f), overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => setState(() => _every = v ?? _every),
+                  ),
+                ),
+              ),
+            ),
           ]),
+          if (_every > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(s.firstPaymentSetsMonth, style: const TextStyle(fontSize: 12, color: Palette.muted)),
+            ),
           const SizedBox(height: 12),
           Row(children: [
             Expanded(

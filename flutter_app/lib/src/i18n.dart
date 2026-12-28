@@ -258,6 +258,10 @@ class S {
   String get incomeHint => _t('Ex.: Salário', 'E.g. Salary');
   String get optional => _t('Opcional', 'Optional');
   String get todayPrefix => _t('Hoje, ', 'Today, ');
+  String get today => _t('Hoje', 'Today');
+  String get yesterday => _t('Ontem', 'Yesterday');
+  String get undo => _t('Desfazer', 'Undo');
+  String get movementDeleted => _t('Movimento apagado', 'Transaction deleted');
   String get addExpense => _t('Adicionar despesa', 'Add expense');
   String get expenseAdded => _t('Despesa adicionada', 'Expense added');
   String get edit => _t('Editar', 'Edit');
@@ -384,6 +388,35 @@ class S {
         DayShift.after => _t('Dia útil seguinte', 'Next business day'),
       };
   String nextOn(String date) => _t('Próxima vez: $date', 'Next: $date');
+  String get repeats => _t('Repete', 'Repeats');
+  String frequency(int months) => switch (months) {
+        1 => _t('Todos os meses', 'Every month'),
+        2 => _t('De 2 em 2 meses', 'Every 2 months'),
+        3 => _t('De 3 em 3 meses', 'Every 3 months'),
+        6 => _t('De 6 em 6 meses', 'Every 6 months'),
+        12 => _t('Uma vez por ano', 'Once a year'),
+        _ => _t('De $months em $months meses', 'Every $months months'),
+      };
+  String frequencyPill(int months) => switch (months) {
+        3 => _t('Trimestral', 'Quarterly'),
+        6 => _t('Semestral', 'Twice a year'),
+        12 => _t('Anual', 'Yearly'),
+        _ => _t('${months}M', '${months}mo'),
+      };
+  String get firstPaymentSetsMonth => _t('O primeiro pagamento define em que meses calha.',
+      'The first payment sets which months it falls in.');
+  // sinking fund: put aside every month for the bills that aren't monthly
+  String get nonMonthlyTitle => _t('Contas não mensais', 'Non-monthly bills');
+  String nonMonthlyBody(String perMonth) => _t(
+      'Para não serem uma surpresa, põe de lado $perMonth por mês.',
+      'So they never catch you out, set aside $perMonth a month.');
+  String perMonthShort(String m) => _t('$m/mês', '$m/mo');
+  String get sinkingFundName => _t('Reserva contas anuais', 'Yearly bills fund');
+  String setAsideButton(String perMonth) => _t('Guardar $perMonth por mês', 'Save $perMonth a month');
+  String setAsideActive(String perMonth) =>
+      _t('A guardar $perMonth por mês na poupança', 'Saving $perMonth a month in savings');
+  String get setAsideStarted => _t('Reserva criada: transferência automática no dia do salário',
+      'Fund created: an automatic transfer on payday');
   String get holidays => _t('Feriados', 'Holidays');
   String get holidaysHint => _t('Contam como dias não úteis nas contas que mudam de dia.',
       'Count as non-business days for bills that move off them.');

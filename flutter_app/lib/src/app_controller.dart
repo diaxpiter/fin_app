@@ -40,7 +40,12 @@ class Model {
 
 class AppController extends ChangeNotifier {
   AppController(this.store, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
-    store.addListener(notifyListeners);
+    store.addListener(_storeChanged);
+  }
+
+  void _storeChanged() {
+    _model = null;
+    notifyListeners();
   }
 
   final Store store;
@@ -88,9 +93,22 @@ class AppController extends ChangeNotifier {
     return _money!;
   }
 
+  // Every screen (and Nova on each key press) reads [model]; working out every cycle again each
+  // time is the slowest thing the app does. It is kept until the data, the chosen cycle or the
+  // date changes.
+  Model? _model;
+
   Model get model {
     final state = store.state;
     final t = today;
+    final cached = _model;
+    if (cached != null && identical(cached.state, state) && cached.today == t && cached.cycle.id == _cycle) {
+      return cached;
+    }
+    return _model = _computeModel(state, t);
+  }
+
+  Model _computeModel(AppState state, String t) {
     final cycles = computeCycles(state, t);
     if (_cycle == null || !cycles.any((c) => c.id == _cycle)) {
       // today's cycle, unless it is empty: then the next cycle that has movements
@@ -122,7 +140,8 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void addMovement({
+  /// Returns the new movement's id.
+  String addMovement({
     required String date,
     required String description,
     required String category,
@@ -131,9 +150,9 @@ class AppController extends ChangeNotifier {
     String? account,
     String? toAccount,
   }) {
+    // show the cycle the movement landed in, on whatever tab the user is on
     _cycle = cycleIdOf(date, store.state.config.cycle);
-    tab = 0;
-    store.addMovement(
+    return store.addMovement(
         date: date,
         description: description,
         category: category,
@@ -145,7 +164,7 @@ class AppController extends ChangeNotifier {
 
   @override
   void dispose() {
-    store.removeListener(notifyListeners);
+    store.removeListener(_storeChanged);
     super.dispose();
   }
 }

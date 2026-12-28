@@ -89,8 +89,26 @@ class Recurring {
     this.shift = DayShift.none,
     this.account,
     this.toAccount,
+    this.every = 1,
   });
   final String id, description, category;
+
+  /// Repeats every this many months (1 monthly, 3 quarterly, 12 yearly), counted from [from].
+  final int every;
+
+  /// How often a bill can repeat, in months.
+  static const frequencies = [1, 2, 3, 6, 12];
+
+  /// What it costs per month on average: a yearly 120 € is 10 € a month to set aside.
+  int get perMonth => (cents / every).round();
+
+  /// Whether it falls in [cycleId] (always true for monthly bills).
+  bool fallsIn(String cycleId) {
+    if (every <= 1 || from == null) return true;
+    int months(String id) => int.parse(id.substring(0, 4)) * 12 + int.parse(id.substring(5, 7));
+    final diff = months(cycleId) - months(from!);
+    return diff >= 0 && diff % every == 0;
+  }
 
   /// Which account it's paid from (or into); null = the first account.
   final String? account;
@@ -104,7 +122,7 @@ class Recurring {
 
   Recurring withCategory(String c) => Recurring(
       id: id, description: description, category: c, cents: cents, day: day, variable: variable,
-      from: from, to: to, shift: shift, account: account, toAccount: toAccount);
+      from: from, to: to, shift: shift, account: account, toAccount: toAccount, every: every);
 
   factory Recurring.fromJson(Map<String, dynamic> j) {
     final cents = (j['cents'] as num).toInt(), day = (j['day'] as num).toInt();
@@ -112,6 +130,8 @@ class Recurring {
     if (cents < 0 || cents > maxCents) _invalid('amount');
     if (day < 1 || day > 31) _invalid('day');
     if ((from != null && !_cycleId.hasMatch(from)) || (to != null && !_cycleId.hasMatch(to))) _invalid('cycle');
+    final every = (j['every'] as num?)?.toInt() ?? 1;
+    if (every < 1 || every > 12) _invalid('frequency');
     return Recurring(
       id: j['id'] as String,
       description: j['description'] as String,
@@ -124,10 +144,12 @@ class Recurring {
       shift: DayShift.values.asNameMap()[j['shift']] ?? DayShift.none,
       account: j['account'] as String?,
       toAccount: j['toAccount'] as String?,
+      every: every,
     );
   }
   Map<String, dynamic> toJson() => {
         'id': id, 'description': description, 'category': category, 'cents': cents, 'day': day,
+        if (every != 1) 'every': every,
         if (variable) 'variable': true,
         if (from != null) 'from': from,
         if (to != null) 'to': to,
