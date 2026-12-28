@@ -75,6 +75,20 @@ class AccountController extends ChangeNotifier {
   int _version = 0;
   bool _dirty = false, _applying = false, _busy = false, _again = false;
 
+  /// Completes when the upload or download under way ends (see [_whileBusy]).
+  Future<void>? _inflight;
+
+  /// Runs [body] as the one sync in progress, so others can wait for it.
+  Future<void> _whileBusy(Future<void> Function() body) {
+    _busy = true;
+    final done = Completer<void>();
+    _inflight = done.future;
+    return body().whenComplete(() {
+      _busy = false;
+      done.complete();
+    });
+  }
+
   /// The last copy both this device and the server agreed on: the base for merging after a conflict.
   AppState? _base;
 
@@ -342,10 +356,13 @@ class AccountController extends ChangeNotifier {
   /// Returns false, and signs out of nothing, when changes on this device haven't reached the
   /// server (offline): ask the user, then call again with [force].
   Future<bool> signOut({bool force = false}) async {
-    if (_dirty) {
+    // a sync may be under way (the app rolls bills forward on opening): let it finish first,
+    // or its unsaved changes would look like the device being offline
+    for (var i = 0; i < 3 && (_busy || _dirty); i++) {
+      if (_busy) await _inflight;
       await push();
-      if (_dirty && !force) return false;
     }
+    if (_dirty && !force) return false;
     _dirty = false;
     await backend?.signOut();
     await _wipe();
@@ -421,7 +438,14 @@ class AccountController extends ChangeNotifier {
       _again = true;
       return;
     }
-    _busy = true;
+    await _whileBusy(_upload);
+    if (_again) {
+      _again = false;
+      unawaited(push());
+    }
+  }
+
+  Future<void> _upload() async {
     _setSync(SyncState.syncing);
     try {
       final rev = _rev, snapshot = store.state.toJson();
@@ -442,28 +466,21 @@ class AccountController extends ChangeNotifier {
       _setSync(SyncState.idle);
     } catch (_) {
       _setSync(SyncState.offline);
-    } finally {
-      _busy = false;
-      if (_again) {
-        _again = false;
-        unawaited(push());
-      }
     }
   }
 
   /// Fetch changes made on other devices (on start and when the app resumes).
   Future<void> pull() async {
     if (status != AccountStatus.unlocked || _busy) return;
-    _busy = true;
-    _setSync(SyncState.syncing);
-    try {
-      await _pullRemote();
-      _setSync(SyncState.idle);
-    } catch (_) {
-      _setSync(SyncState.offline);
-    } finally {
-      _busy = false;
-    }
+    await _whileBusy(() async {
+      _setSync(SyncState.syncing);
+      try {
+        await _pullRemote();
+        _setSync(SyncState.idle);
+      } catch (_) {
+        _setSync(SyncState.offline);
+      }
+    });
     if (_dirty) await push();
   }
 
